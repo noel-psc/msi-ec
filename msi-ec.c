@@ -1878,6 +1878,9 @@ static struct msi_ec_conf CONF_G2_11 __initdata = {
 	},
 	.cpu = {
 		.rt_temp_address      = 0x68,
+		// 0x71 is the live fan duty, in the same 0-150% scale shown by
+		// MSI Center's curve editor (0x96 = 150% overdrive ~ 7272 rpm,
+		// ~48.5 rpm per percent); 0x69 = 105% ~ 5050 rpm
 		.rt_fan_speed_address = 0x71,
 	},
 	.gpu = {
