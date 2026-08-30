@@ -1821,6 +1821,84 @@ static struct msi_ec_conf CONF_G2_10 __initdata = {
 	},
 };
 
+// MSI Crosshair A16 HX D7WFKG — register map verified against a live EC
+// by diffing RWEverything dumps while toggling MSI Center scenarios on
+// Windows, then re-verified on Linux with the cooler boost hotkey
+// (shares EC firmware 15PLIMS1.106 with the Crosshair A16 HX D8WFKG, #710):
+//   0xd2 shift_mode: 0xc1 comfort / 0xc2 eco / 0xc5 turbo
+//                    (0xc0 also seen as the cold-boot default, meaning unknown)
+//   0x98 bit7 cooler_boost: hotkey toggles 0x03 <-> 0x83
+//   0xd4 fan_mode:   0x0d (auto) observed; silent/advanced values carried
+//                    over from G2_10, not yet verified on this model
+//   0x68 cpu temp, 0x80 gpu temp (same as G2_10)
+//   everything else left unsupported until it can be verified
+static const char *ALLOWED_FW_G2_11[] __initconst = {
+	"15PLIMS1.106", // Crosshair A16 HX D7WFKG
+	NULL
+};
+
+static struct msi_ec_conf CONF_G2_11 __initdata = {
+	.allowed_fw = ALLOWED_FW_G2_11,
+	.charge_control_address = MSI_EC_ADDR_UNSUPP,
+	.webcam = {
+		.address       = MSI_EC_ADDR_UNSUPP,
+		.block_address = MSI_EC_ADDR_UNSUPP,
+		.bit           = 1,
+	},
+	.fn_win_swap = {
+		.address = MSI_EC_ADDR_UNSUPP,
+		.bit     = 4,
+		.invert  = true,
+	},
+	.cooler_boost = {
+		.address = 0x98,
+		.bit     = 7,
+	},
+	.shift_mode = {
+		.address = 0xd2,
+		.modes = {
+			{ SM_TURBO_NAME,   0xc5 },
+			{ SM_ECO_NAME,     0xc2 },
+			{ SM_COMFORT_NAME, 0xc1 },
+			MSI_EC_MODE_NULL
+		},
+	},
+	.super_battery = {
+		.address = MSI_EC_ADDR_UNSUPP,
+		.mask    = 0x0f,
+	},
+	.fan_mode = {
+		.address = 0xd4,
+		.modes = {
+			{ FM_AUTO_NAME,     0x0d },
+			{ FM_SILENT_NAME,   0x1d }, // unverified on this model
+			{ FM_ADVANCED_NAME, 0x8d }, // unverified on this model
+			MSI_EC_MODE_NULL
+		},
+	},
+	.cpu = {
+		.rt_temp_address      = 0x68,
+		.rt_fan_speed_address = 0x71,
+	},
+	.gpu = {
+		.rt_temp_address      = 0x80,
+		.rt_fan_speed_address = 0x89,
+	},
+	.leds = {
+		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
+		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
+		.bit                 = 1,
+	},
+	.kbd_bl = {
+		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
+		.bl_modes         = { 0x00, 0x08 },
+		.max_mode         = 1,
+		.bl_state_address = MSI_EC_ADDR_UNSUPP,
+		.state_base_value = 0x80,
+		.max_state        = 3,
+	},
+};
+
 /* ^^^^^^^^^^^^^^^^ Gen 2 - WMI2 ^^^^^^^^^^^^^^^^ */
 
 static struct msi_ec_conf *CONFIGURATIONS[] __initdata = {
@@ -1848,6 +1926,7 @@ static struct msi_ec_conf *CONFIGURATIONS[] __initdata = {
 	&CONF_G2_5,
 	&CONF_G2_6,
 	&CONF_G2_10,
+	&CONF_G2_11,
 	NULL
 };
 
