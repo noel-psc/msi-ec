@@ -40,9 +40,16 @@
 #include <linux/rtc.h>
 #include <linux/string_choices.h>
 
-static DEFINE_MUTEX(ec_set_by_mask_mutex);
-static DEFINE_MUTEX(ec_unset_by_mask_mutex);
-static DEFINE_MUTEX(ec_set_bit_mutex);
+/*
+ * ec_set_bit(), ec_set_by_mask() and ec_unset_by_mask() all read one byte,
+ * change some of its bits and write it back. They work on the same EC
+ * memory, so they have to share a single lock: with one lock each they did
+ * not exclude each other, and two attributes landing on the same address
+ * could lose an update. A single ec_read()/ec_write() is serialised by the
+ * ACPI EC layer itself, so only the read-modify-write sequence needs to be
+ * protected here.
+ */
+static DEFINE_MUTEX(ec_rmw_mutex);
 
 #define SM_ECO_NAME		"eco"
 #define SM_COMFORT_NAME		"comfort"
@@ -1990,7 +1997,7 @@ static int ec_set_by_mask(u8 addr, u8 mask)
 	int result;
 	u8 stored;
 
-	mutex_lock(&ec_set_by_mask_mutex);
+	mutex_lock(&ec_rmw_mutex);
 	result = ec_read(addr, &stored);
 	if (result < 0)
 		goto unlock;
@@ -1999,7 +2006,7 @@ static int ec_set_by_mask(u8 addr, u8 mask)
 	result = ec_write(addr, stored);
 
 unlock:
-	mutex_unlock(&ec_set_by_mask_mutex);
+	mutex_unlock(&ec_rmw_mutex);
 	return result;
 }
 
@@ -2008,7 +2015,7 @@ static int ec_unset_by_mask(u8 addr, u8 mask)
 	int result;
 	u8 stored;
 
-	mutex_lock(&ec_unset_by_mask_mutex);
+	mutex_lock(&ec_rmw_mutex);
 	result = ec_read(addr, &stored);
 	if (result < 0)
 		goto unlock;
@@ -2017,7 +2024,7 @@ static int ec_unset_by_mask(u8 addr, u8 mask)
 	result = ec_write(addr, stored);
 
 unlock:
-	mutex_unlock(&ec_unset_by_mask_mutex);
+	mutex_unlock(&ec_rmw_mutex);
 	return result;
 }
 
@@ -2040,7 +2047,7 @@ static int ec_set_bit(u8 addr, u8 bit, bool value)
 	int result;
 	u8 stored;
 
-	mutex_lock(&ec_set_bit_mutex);
+	mutex_lock(&ec_rmw_mutex);
 	result = ec_read(addr, &stored);
 	if (result < 0)
 		goto unlock;
@@ -2053,7 +2060,7 @@ static int ec_set_bit(u8 addr, u8 bit, bool value)
 	result = ec_write(addr, stored);
 
 unlock:
-	mutex_unlock(&ec_set_bit_mutex);
+	mutex_unlock(&ec_rmw_mutex);
 	return result;
 }
 
@@ -2066,7 +2073,7 @@ static int ec_check_bit(u8 addr, u8 bit, bool *output)
 	if (result < 0)
 		return result;
 
-	*output = stored & BIT(bit);
+	*output = (stored & BIT(bit)) != 0;
 
 	return 0;
 }
@@ -2172,6 +2179,17 @@ charge_control_start_threshold_store(struct device *dev,
 	result = kstrtou8(buf, 10, &threshold);
 	if (result < 0)
 		return result;
+
+	/*
+	 * The start threshold is modelled as "end threshold - 10", so the
+	 * upper bound has to be checked before adding 10: set_end_threshold()
+	 * takes a u8, so threshold + 10 is evaluated as an int and truncated
+	 * back to u8 - with threshold = 250 the 260 wraps around to 4. That
+	 * happens to fall into the rejected range, but by coincidence rather
+	 * than by check.
+	 */
+	if (threshold > 90)
+		return -EINVAL;
 
 	result = set_end_threshold(threshold + 10);
 	if (result < 0)
@@ -2604,7 +2622,7 @@ static ssize_t fw_release_date_show(struct device *device,
 	u8 rdate[MSI_EC_FW_DATE_LENGTH + 1];
 	u8 rtime[MSI_EC_FW_TIME_LENGTH + 1];
 	int result;
-	struct rtc_time time;
+	struct rtc_time time = { 0 };
 
 	memset(rdate, 0, sizeof(rdate));
 	result = ec_read_seq(MSI_EC_FW_DATE_ADDRESS, rdate,
@@ -2843,7 +2861,14 @@ static ssize_t ec_set_store(struct device *dev, struct device_attribute *attr,
 	return count;
 }
 
-// ec_get. stores the specified EC memory address. MAY BE UNSAFE!!!
+/*
+ * ec_get: store the address first, then read the value. MAY BE UNSAFE - it
+ * can read any EC address. The sysfs store and show are two separate calls,
+ * so this interface is inherently unsuitable for concurrent use: two
+ * processes overwrite each other's address. The lock at least keeps
+ * ec_get_addr from being a data race; to read several addresses at once,
+ * use ec_dump instead.
+ */
 static u8 ec_get_addr;
 
 // ec_get. reads and stores the specified EC memory address. Format: "xx", xx - hex u8
@@ -2861,12 +2886,14 @@ static ssize_t ec_get_store(struct device *dev, struct device_attribute *attr,
 		return -EINVAL;
 
 	// convert addr
+	mutex_lock(&ec_rmw_mutex);
 	result = kstrtou8(addr_s, 16, &ec_get_addr);
+	mutex_unlock(&ec_rmw_mutex);
 	if (result < 0)
 		return result;
 
 	return count;
-};
+}
 
 // ec_get. prints value of previously stored EC memory address
 static ssize_t ec_get_show(struct device *device,
@@ -2876,13 +2903,14 @@ static ssize_t ec_get_show(struct device *device,
 	u8 rdata;
 	int result;
 
+	mutex_lock(&ec_rmw_mutex);
 	result = ec_read(ec_get_addr, &rdata);
+	mutex_unlock(&ec_rmw_mutex);
 	if (result < 0)
 		return result;
 
-	//	return sysfs_emit(buf, "%02x=%02x\n", ec_get_addr, rdata);
 	return sysfs_emit(buf, "%02x\n", rdata);
-};
+}
 
 static DEVICE_ATTR_RO(ec_dump);
 static DEVICE_ATTR_WO(ec_set);
@@ -2945,7 +2973,7 @@ static int kbd_bl_sysfs_set(struct led_classdev *led_cdev,
 
 	u8 wdata;
 	if (brightness < 0 || brightness > 3)
-		return -1;
+		return -EINVAL;
 	wdata = conf.kbd_bl.state_base_value | brightness;
 	return ec_write(conf.kbd_bl.bl_state_address, wdata);
 }
@@ -3024,9 +3052,21 @@ static umode_t msi_ec_is_visible(struct kobject *kobj,
 	else if (attr == &dev_attr_gpu_realtime_fan_speed.attr)
 		address = conf.gpu.rt_fan_speed_address;
 
-	/* default */
-	else
+	/*
+	 * These two attributes do not depend on an address in conf, so they
+	 * stay visible. Everything else that is not registered above is
+	 * hidden: returning non-zero from is_visible exposes the attribute,
+	 * and an attribute with an address that was not listed here would
+	 * call ec_read() with MSI_EC_ADDR_UNSUPP (0xff01), which the u8
+	 * parameter silently truncates to 0x01 - reading and writing an
+	 * unrelated register, with no error and no way to notice.
+	 */
+	else if (attr == &dev_attr_fw_version.attr ||
+		 attr == &dev_attr_fw_release_date.attr)
 		return attr->mode;
+
+	else
+		return 0;
 
 	return address == MSI_EC_ADDR_UNSUPP ? 0 : attr->mode;
 }
@@ -3060,7 +3100,13 @@ static const struct attribute_group *msi_platform_groups[] = {
 	NULL
 };
 
-static int __init msi_platform_probe(struct platform_device *pdev)
+/*
+ * Note: platform_create_bundle() stores this pointer in ->probe for the
+ * lifetime of the driver, so it must not be marked __init - that would put
+ * the function into .init.text, which is freed after initialisation, and
+ * any later rebind would jump into freed memory.
+ */
+static int msi_platform_probe(struct platform_device *pdev)
 {
 	if (debug) {
 		int result = sysfs_create_group(&pdev->dev.kobj,
@@ -3122,7 +3168,7 @@ static int __init load_configuration(void)
 
 	// load the suitable configuration, if exists
 	for (int i = 0; CONFIGURATIONS[i]; i++) {
-		if (match_string(CONFIGURATIONS[i]->allowed_fw, -1, ver) != -EINVAL) {
+		if (match_string(CONFIGURATIONS[i]->allowed_fw, -1, ver) >= 0) {
 			memcpy(&conf,
 			       CONFIGURATIONS[i],
 			       sizeof(struct msi_ec_conf));
@@ -3140,6 +3186,41 @@ static int __init load_configuration(void)
 	return -EOPNOTSUPP;
 }
 
+/*
+ * Registration state.
+ *
+ * Unregistration used to be driven by conf.xxx_address, but that only says
+ * that the configuration supports the feature - not that it was actually
+ * registered. Unregistering something that failed to register spams the log
+ * at best and dereferences a NULL pointer at worst. Track what really got
+ * registered, and unregister only that.
+ */
+static bool battery_hook_registered;
+static bool micmute_led_registered;
+static bool mute_led_registered;
+static bool kbd_bl_led_registered;
+
+/* Idempotent: called from both the init failure path and module_exit */
+static void msi_ec_unregister_all(void)
+{
+	if (kbd_bl_led_registered) {
+		led_classdev_unregister(&msiacpi_led_kbdlight);
+		kbd_bl_led_registered = false;
+	}
+	if (mute_led_registered) {
+		led_classdev_unregister(&mute_led_cdev);
+		mute_led_registered = false;
+	}
+	if (micmute_led_registered) {
+		led_classdev_unregister(&micmute_led_cdev);
+		micmute_led_registered = false;
+	}
+	if (battery_hook_registered) {
+		battery_hook_unregister(&battery_hook);
+		battery_hook_registered = false;
+	}
+}
+
 static int __init msi_ec_init(void)
 {
 	int result;
@@ -3154,7 +3235,6 @@ static int __init msi_ec_init(void)
 	if (IS_ERR(msi_platform_device))
 		return PTR_ERR(msi_platform_device);
 
-	pr_info("module_init\n");
 	if (!conf_loaded)
 		return 0;
 
@@ -3166,49 +3246,61 @@ static int __init msi_ec_init(void)
 		result = ec_check_bit(conf.charge_control_address, 7,
 				      &charge_control_supported);
 		if (result < 0)
-			return result;
+			goto err_cleanup;
 	}
 
-	if (charge_control_supported)
+	if (charge_control_supported) {
 		battery_hook_register(&battery_hook);
+		battery_hook_registered = true;
+	}
 
 	// register LED classdevs
-	if (conf.leds.micmute_led_address != MSI_EC_ADDR_UNSUPP)
-		led_classdev_register(&msi_platform_device->dev,
-				      &micmute_led_cdev);
+	if (conf.leds.micmute_led_address != MSI_EC_ADDR_UNSUPP) {
+		result = led_classdev_register(&msi_platform_device->dev,
+					       &micmute_led_cdev);
+		if (result < 0)
+			goto err_cleanup;
+		micmute_led_registered = true;
+	}
 
-	if (conf.leds.mute_led_address != MSI_EC_ADDR_UNSUPP)
-		led_classdev_register(&msi_platform_device->dev,
-				      &mute_led_cdev);
+	if (conf.leds.mute_led_address != MSI_EC_ADDR_UNSUPP) {
+		result = led_classdev_register(&msi_platform_device->dev,
+					       &mute_led_cdev);
+		if (result < 0)
+			goto err_cleanup;
+		mute_led_registered = true;
+	}
 
-	if (conf.kbd_bl.bl_state_address != MSI_EC_ADDR_UNSUPP)
-		led_classdev_register(&msi_platform_device->dev,
-				      &msiacpi_led_kbdlight);
+	if (conf.kbd_bl.bl_state_address != MSI_EC_ADDR_UNSUPP) {
+		result = led_classdev_register(&msi_platform_device->dev,
+					       &msiacpi_led_kbdlight);
+		if (result < 0)
+			goto err_cleanup;
+		kbd_bl_led_registered = true;
+	}
 
 	return 0;
+
+err_cleanup:
+	/*
+	 * The kernel does not call module_exit when module_init returns an
+	 * error, so everything has to be unwound here: otherwise the
+	 * platform device and driver stay registered while the module memory
+	 * they point at is about to be unloaded, and any later match or bind
+	 * would be a use-after-free.
+	 */
+	msi_ec_unregister_all();
+	platform_device_unregister(msi_platform_device);
+	platform_driver_unregister(&msi_platform_driver);
+	return result;
 }
 
 static void __exit msi_ec_exit(void)
 {
-	if (conf_loaded) {
-		// unregister LED classdevs
-		if (conf.leds.micmute_led_address != MSI_EC_ADDR_UNSUPP)
-			led_classdev_unregister(&micmute_led_cdev);
-
-		if (conf.leds.mute_led_address != MSI_EC_ADDR_UNSUPP)
-			led_classdev_unregister(&mute_led_cdev);
-
-		if (conf.kbd_bl.bl_state_address != MSI_EC_ADDR_UNSUPP)
-			led_classdev_unregister(&msiacpi_led_kbdlight);
-
-		if (charge_control_supported)
-			battery_hook_unregister(&battery_hook);
-	}
+	msi_ec_unregister_all();
 
 	platform_device_unregister(msi_platform_device);
 	platform_driver_unregister(&msi_platform_driver);
-
-	pr_info("module_exit\n");
 }
 
 MODULE_LICENSE("GPL");
