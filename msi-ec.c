@@ -1779,6 +1779,10 @@ static struct msi_ec_conf CONF_G2_10 __initdata = {
 	.shift_mode = {
 		.address = 0xd2,
 		.modes = {
+			// NOTE: on the Crosshair A16 HX (15PLIMS1.106), 0xc4 caps the
+			// fans at ~5000 rpm (sport) while 0xc5 reaches ~6400 rpm
+			// (turbo). This config uses 0xc4 as turbo, which may need
+			// revisiting if the Vector A18 HX shows the same split.
 			{ SM_TURBO_NAME,   0xc4 }, // sometimes 0xc0
 			{ SM_ECO_NAME,     0xc2 },
 			{ SM_COMFORT_NAME, 0xc1 },
@@ -1821,6 +1825,107 @@ static struct msi_ec_conf CONF_G2_10 __initdata = {
 	},
 };
 
+// MSI Crosshair A16 HX D7WFKG (the D8WFKG shares EC firmware 15PLIMS1.106).
+// The register map was established by diffing full 256-byte EC dumps taken
+// on Windows while switching MSI Center's scenarios, then re-verified on
+// Linux with the cooler boost hotkey:
+//   0xd2 shift_mode: 0xc1 comfort (balanced and the AI mode)
+//                    0xc2 eco (power saving)
+//                    0xc4 sport (gaming mode)
+//                    0xc5 turbo (gaming mode + extreme performance toggle)
+//                    (0xc0 is also seen as the cold-boot default, unknown)
+//   0x98 bit7 cooler_boost: hotkey toggles 0x03 <-> 0x83
+//   0xd4 fan_mode:   0x0d (auto) and 0x8d (advanced) observed; 0x1d
+//                    (silent) was not seen in the dumps, but the EC keeps
+//                    it and the fans audibly slow down
+//   0x68 cpu temp: tracks k10temp's Tctl (within ~1C)
+//   0x80 gpu temp: tracks the amdgpu edge sensor, sitting ~2C below it;
+//                    the discrete gpu is not readable on this machine, so
+//                    it is not known whether the EC follows that one too
+//   0x71/0x89 are not the fan speed here: they stayed at 0x30/0x3c while
+//                    the fans went from ~2400 to ~3700 rpm. The speed is
+//                    the RPM divisor at 0xc9/0xcb (rpm = 478000 / value),
+//                    which the driver does not convert, so fan speed is
+//                    left unsupported rather than reporting a constant
+//   0xeb stays 0x00 in every scenario, so super battery is not mapped
+//   everything else left unsupported until it can be verified
+static const char *ALLOWED_FW_G2_11[] __initconst = {
+	"15PLIMS1.106", // Crosshair A16 HX D7WFKG
+	NULL
+};
+
+static struct msi_ec_conf CONF_G2_11 __initdata = {
+	.allowed_fw = ALLOWED_FW_G2_11,
+	.charge_control_address = MSI_EC_ADDR_UNSUPP,
+	.webcam = {
+		.address       = MSI_EC_ADDR_UNSUPP,
+		.block_address = MSI_EC_ADDR_UNSUPP,
+		.bit           = 1,
+	},
+	.fn_win_swap = {
+		.address = MSI_EC_ADDR_UNSUPP,
+		.bit     = 4,
+		.invert  = true,
+	},
+	.cooler_boost = {
+		.address = 0x98,
+		.bit     = 7,
+	},
+	.shift_mode = {
+		.address = 0xd2,
+		.modes = {
+			// 0xc5 is gaming mode with the extreme performance toggle
+			// on, 0xc4 is gaming mode on its own (milder fan policy:
+			// ~5000 rpm against ~6400 rpm at the same temperature)
+			{ SM_TURBO_NAME,   0xc5 },
+			{ SM_SPORT_NAME,   0xc4 },
+			{ SM_ECO_NAME,     0xc2 },
+			{ SM_COMFORT_NAME, 0xc1 },
+			MSI_EC_MODE_NULL
+		},
+	},
+	.super_battery = {
+		.address = MSI_EC_ADDR_UNSUPP,
+		.mask    = 0x0f,
+	},
+	.fan_mode = {
+		.address = 0xd4,
+		.modes = {
+			{ FM_AUTO_NAME,     0x0d },
+			{ FM_SILENT_NAME,   0x1d }, // kept by the EC, fans slow down
+			{ FM_ADVANCED_NAME, 0x8d },
+			MSI_EC_MODE_NULL
+		},
+	},
+	.cpu = {
+		.rt_temp_address      = 0x68,
+		/*
+		 * 0x71 does not follow the fans on this model: it sat at 0x30
+		 * while the cpu fan went from ~2400 to ~3700 rpm (the real
+		 * value is the RPM divisor at 0xc9, rpm = 478000 / value).
+		 * Reporting it as the fan speed would show a constant.
+		 */
+		.rt_fan_speed_address = MSI_EC_ADDR_UNSUPP,
+	},
+	.gpu = {
+		.rt_temp_address      = 0x80,
+		.rt_fan_speed_address = MSI_EC_ADDR_UNSUPP, // see 0xc9/0xcb above
+	},
+	.leds = {
+		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
+		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
+		.bit                 = 1,
+	},
+	.kbd_bl = {
+		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
+		.bl_modes         = { 0x00, 0x08 },
+		.max_mode         = 1,
+		.bl_state_address = MSI_EC_ADDR_UNSUPP,
+		.state_base_value = 0x80,
+		.max_state        = 3,
+	},
+};
+
 /* ^^^^^^^^^^^^^^^^ Gen 2 - WMI2 ^^^^^^^^^^^^^^^^ */
 
 static struct msi_ec_conf *CONFIGURATIONS[] __initdata = {
@@ -1848,6 +1953,7 @@ static struct msi_ec_conf *CONFIGURATIONS[] __initdata = {
 	&CONF_G2_5,
 	&CONF_G2_6,
 	&CONF_G2_10,
+	&CONF_G2_11,
 	NULL
 };
 
