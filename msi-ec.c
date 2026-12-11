@@ -61,6 +61,41 @@ static DEFINE_MUTEX(ec_rmw_mutex);
 #define FM_BASIC_NAME		"basic"
 #define FM_ADVANCED_NAME	"advanced"
 
+/* Shared register layouts; keep per-firmware exceptions in the configurations. */
+#define WEBCAM_STANDARD \
+	{ .address = 0x2e, .block_address = 0x2f, .bit = 1 }
+#define FN_WIN_SWAP(_addr, _invert) \
+	{ .address = (_addr), .bit = 4, .invert = (_invert) }
+#define COOLER_BOOST_STANDARD { .address = 0x98, .bit = 7 }
+#define CPU_STANDARD { .rt_temp_address = 0x68, .rt_fan_speed_address = 0x71 }
+#define GPU_STANDARD { .rt_temp_address = 0x80, .rt_fan_speed_address = 0x89 }
+#define GPU_UNSUPPORTED \
+	{ .rt_temp_address = MSI_EC_ADDR_UNSUPP, .rt_fan_speed_address = MSI_EC_ADDR_UNSUPP }
+#define LEDS_G1 { .micmute_led_address = 0x2b, .mute_led_address = 0x2c, .bit = 2 }
+#define LEDS_G2 { .micmute_led_address = 0x2c, .mute_led_address = 0x2d, .bit = 1 }
+#define LEDS_UNSUPPORTED(_bit) \
+	{ .micmute_led_address = MSI_EC_ADDR_UNSUPP, .mute_led_address = MSI_EC_ADDR_UNSUPP, \
+	  .bit = (_bit) }
+#define KBD_BACKLIGHT(_mode_addr, _state_addr) \
+	{ .bl_mode_address = (_mode_addr), .bl_modes = { 0x00, 0x08 }, .max_mode = 1, \
+	  .bl_state_address = (_state_addr), .state_base_value = 0x80, .max_state = 3 }
+
+#define SHIFT_MODES_TURBO_SPORT \
+	{ { SM_TURBO_NAME, 0xc4 }, { SM_ECO_NAME, 0xc2 }, { SM_COMFORT_NAME, 0xc1 }, \
+	  { SM_SPORT_NAME, 0xc0 }, MSI_EC_MODE_NULL }
+#define SHIFT_MODES_TURBO \
+	{ { SM_TURBO_NAME, 0xc4 }, { SM_ECO_NAME, 0xc2 }, { SM_COMFORT_NAME, 0xc1 }, MSI_EC_MODE_NULL }
+#define SHIFT_MODES_SPORT \
+	{ { SM_ECO_NAME, 0xc2 }, { SM_COMFORT_NAME, 0xc1 }, { SM_SPORT_NAME, 0xc0 }, MSI_EC_MODE_NULL }
+
+#define FAN_MODES_SILENT_BASIC \
+	{ { FM_AUTO_NAME, 0x0d }, { FM_SILENT_NAME, 0x1d }, { FM_BASIC_NAME, 0x4d }, \
+	  { FM_ADVANCED_NAME, 0x8d }, MSI_EC_MODE_NULL }
+#define FAN_MODES_SILENT \
+	{ { FM_AUTO_NAME, 0x0d }, { FM_SILENT_NAME, 0x1d }, { FM_ADVANCED_NAME, 0x8d }, MSI_EC_MODE_NULL }
+#define FAN_MODES_BASIC \
+	{ { FM_AUTO_NAME, 0x0d }, { FM_BASIC_NAME, 0x4d }, { FM_ADVANCED_NAME, 0x8d }, MSI_EC_MODE_NULL }
+
 /* **************** Gen 1 - WMI1 **************** */
 
 static const char *ALLOWED_FW_G1_0[] __initconst = {
@@ -75,64 +110,16 @@ static const char *ALLOWED_FW_G1_0[] __initconst = {
 static struct msi_ec_conf CONF_G1_0 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_0, // legacy fw_0
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = false,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xf2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			{ SM_SPORT_NAME,   0xc0 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNKNOWN, // 0xd5 needs testing
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_BASIC_NAME,    0x4d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = 0x2b,
-		.mute_led_address    = 0x2c,
-		.bit                 = 2,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = 0x2c,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xf3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, false),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xf2, .modes = SHIFT_MODES_TURBO_SPORT },
+	.super_battery = { .address = MSI_EC_ADDR_UNKNOWN }, // 0xd5 needs testing
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_SILENT_BASIC },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_G1,
+	.kbd_bl = KBD_BACKLIGHT(0x2c, 0xf3),
 };
 
 static const char *ALLOWED_FW_G1_1[] __initconst = {
@@ -161,63 +148,16 @@ static const char *ALLOWED_FW_G1_1[] __initconst = {
 static struct msi_ec_conf CONF_G1_1 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_1, // legacy fw_1
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = false,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xf2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			{ SM_SPORT_NAME,   0xc0 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNKNOWN,
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_BASIC_NAME,    0x4d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
-		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
-		.bit                 = 2,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = 0x2c,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xf3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, false),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xf2, .modes = SHIFT_MODES_TURBO_SPORT },
+	.super_battery = { .address = MSI_EC_ADDR_UNKNOWN },
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_BASIC },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_UNSUPPORTED(2),
+	.kbd_bl = KBD_BACKLIGHT(0x2c, 0xf3),
 };
 
 static const char *ALLOWED_FW_G1_2[] __initconst = {
@@ -232,63 +172,16 @@ static const char *ALLOWED_FW_G1_2[] __initconst = {
 static struct msi_ec_conf CONF_G1_2 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_2, // legacy fw_5
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xf2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNKNOWN, // known. 0xd5.
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = 0x2b,
-		.mute_led_address    = 0x2c,
-		.bit                 = 2,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = MSI_EC_ADDR_UNSUPP, // RGB
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xf2, .modes = SHIFT_MODES_TURBO },
+	.super_battery = { .address = MSI_EC_ADDR_UNKNOWN, .mask = 0x0f }, // known. 0xd5.
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_G1,
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, MSI_EC_ADDR_UNSUPP), // RGB
 };
 
 static const char *ALLOWED_FW_G1_3[] __initconst = {
@@ -317,64 +210,16 @@ static const char *ALLOWED_FW_G1_3[] __initconst = {
 static struct msi_ec_conf CONF_G1_3 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_3, // legacy fw_6
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xf2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			{ SM_SPORT_NAME,   0xc0 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNKNOWN,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
-		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
-		.bit                 = 2,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = MSI_EC_ADDR_UNSUPP, // RGB
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xf2, .modes = SHIFT_MODES_TURBO_SPORT },
+	.super_battery = { .address = MSI_EC_ADDR_UNKNOWN, .mask = 0x0f },
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_UNSUPPORTED(2),
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, MSI_EC_ADDR_UNSUPP), // RGB
 };
 
 static const char *ALLOWED_FW_G1_4[] __initconst = {
@@ -388,64 +233,20 @@ static const char *ALLOWED_FW_G1_4[] __initconst = {
 static struct msi_ec_conf CONF_G1_4 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_4, // legacy fw_7
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = false,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xf2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			{ SM_SPORT_NAME,   0xc0 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNKNOWN, // 0xd5 but has its own set of modes
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, false),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xf2, .modes = SHIFT_MODES_TURBO_SPORT },
+	.super_battery = { .address = MSI_EC_ADDR_UNKNOWN, .mask = 0x0f }, // 0xd5 but has its own set of modes
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
 	.leds = {
 		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
 		.mute_led_address    = 0x2c,
 		.bit                 = 2,
 	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNKNOWN,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xf3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNKNOWN, 0xf3),
 };
 
 static const char *ALLOWED_FW_G1_5[] __initconst = {
@@ -463,63 +264,16 @@ static const char *ALLOWED_FW_G1_5[] __initconst = {
 static struct msi_ec_conf CONF_G1_5 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_5, // legacy fw_9
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = false,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xf2,
-		.modes = {
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			{ SM_SPORT_NAME,   0xc0 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNSUPP,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = MSI_EC_ADDR_UNSUPP,
-		.rt_fan_speed_address = MSI_EC_ADDR_UNSUPP,
-	},
-	.leds = {
-		.micmute_led_address = 0x2b,
-		.mute_led_address    = 0x2c,
-		.bit                 = 2,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xf3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, false),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xf2, .modes = SHIFT_MODES_SPORT },
+	.super_battery = { .address = MSI_EC_ADDR_UNSUPP, .mask = 0x0f },
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_UNSUPPORTED,
+	.leds = LEDS_G1,
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, 0xf3),
 };
 
 static const char *ALLOWED_FW_G1_6[] __initconst = {
@@ -542,63 +296,19 @@ static const char *ALLOWED_FW_G1_6[] __initconst = {
 static struct msi_ec_conf CONF_G1_6 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_6, // legacy fw_16
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xf2,
-		.modes = {
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			{ SM_SPORT_NAME,   0xc0 },
-			MSI_EC_MODE_NULL
-		},
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xf2, .modes = SHIFT_MODES_SPORT },
 	.super_battery = {
 		.address = MSI_EC_ADDR_UNKNOWN, // 0xed
 		.mask    = 0x0f, // a5, a4, a2
 	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = MSI_EC_ADDR_UNSUPP,
-		.rt_fan_speed_address = MSI_EC_ADDR_UNSUPP,
-	},
-	.leds = {
-		.micmute_led_address = 0x2b,
-		.mute_led_address    = 0x2c,
-		.bit                 = 2,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNKNOWN,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xf3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_UNSUPPORTED,
+	.leds = LEDS_G1,
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNKNOWN, 0xf3),
 };
 
 static const char *ALLOWED_FW_G1_7[] __initconst = {
@@ -623,65 +333,16 @@ static const char *ALLOWED_FW_G1_7[] __initconst = {
 static struct msi_ec_conf CONF_G1_7 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_7, // legacy fw_21, fw_46 (G1_10)
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xf2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			{ SM_SPORT_NAME,   0xc0 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNSUPP,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_BASIC_NAME,    0x4d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
-		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
-		.bit                 = 1,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xf3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xf2, .modes = SHIFT_MODES_TURBO_SPORT },
+	.super_battery = { .address = MSI_EC_ADDR_UNSUPP, .mask = 0x0f },
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_SILENT_BASIC },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_UNSUPPORTED(1),
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, 0xf3),
 };
 
 static const char *ALLOWED_FW_G1_8[] __initconst = {
@@ -694,20 +355,9 @@ static const char *ALLOWED_FW_G1_8[] __initconst = {
 static struct msi_ec_conf CONF_G1_8 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_8, // legacy fw_23
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
 	.shift_mode = {
 		.address = 0xf2,
 		.modes = {
@@ -717,38 +367,12 @@ static struct msi_ec_conf CONF_G1_8 __initdata = {
 			MSI_EC_MODE_NULL
 		},
 	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNSUPP, // enabled by "Super Battery" shift mode
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
-		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xf3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.super_battery = { .address = MSI_EC_ADDR_UNSUPP }, // enabled by "Super Battery" shift mode
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_UNSUPPORTED(0),
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, 0xf3),
 };
 
 static const char *ALLOWED_FW_G1_9[] __initconst = {
@@ -767,20 +391,9 @@ static const char *ALLOWED_FW_G1_9[] __initconst = {
 static struct msi_ec_conf CONF_G1_9 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_9, // legacy fw_31, fw_55 (G1_12)
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = false,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, false),
+	.cooler_boost = COOLER_BOOST_STANDARD,
 	.shift_mode = {
 		.address = 0xf2,
 		.modes = {
@@ -791,39 +404,12 @@ static struct msi_ec_conf CONF_G1_9 __initdata = {
 			MSI_EC_MODE_NULL
 		},
 	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNSUPP,
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_BASIC_NAME,    0x4d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
-		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
-		.bit                 = 1,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = MSI_EC_ADDR_UNSUPP,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.super_battery = { .address = MSI_EC_ADDR_UNSUPP },
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_BASIC },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_UNSUPPORTED(1),
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, MSI_EC_ADDR_UNSUPP),
 };
 
 static const char *ALLOWED_FW_G1_10[] __initconst = {
@@ -836,20 +422,9 @@ static const char *ALLOWED_FW_G1_10[] __initconst = {
 static struct msi_ec_conf CONF_G1_10 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_10, // new
 	.charge_control_address = MSI_EC_ADDR_UNSUPP, // unsupported
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = false,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, false),
+	.cooler_boost = COOLER_BOOST_STANDARD,
 	.shift_mode = {
 		.address = 0xf2,
 		.modes = {
@@ -859,9 +434,7 @@ static struct msi_ec_conf CONF_G1_10 __initdata = {
 			MSI_EC_MODE_NULL
 		},
 	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNSUPP,
-	},
+	.super_battery = { .address = MSI_EC_ADDR_UNSUPP },
 	.fan_mode = {
 		.address = 0xf4,
 		.modes = {
@@ -871,27 +444,10 @@ static struct msi_ec_conf CONF_G1_10 __initdata = {
 			MSI_EC_MODE_NULL
 		},
 	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
-		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
-		.bit                 = 1,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = MSI_EC_ADDR_UNSUPP, // RGB
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_UNSUPPORTED(1),
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, MSI_EC_ADDR_UNSUPP), // RGB
 };
 
 static const char *ALLOWED_FW_G1_11[] __initconst = {
@@ -910,63 +466,16 @@ static const char *ALLOWED_FW_G1_11[] __initconst = {
 static struct msi_ec_conf CONF_G1_11 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_11, // legacy fw_51
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xf2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNKNOWN, // 0xd5 (automatic switching with shift mode)
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = 0x2b,
-		.mute_led_address    = 0x2c,
-		.bit                 = 2,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNKNOWN,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xf3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xf2, .modes = SHIFT_MODES_TURBO },
+	.super_battery = { .address = MSI_EC_ADDR_UNKNOWN, .mask = 0x0f }, // 0xd5 (automatic switching with shift mode)
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_G1,
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNKNOWN, 0xf3),
 };
 
 static const char *ALLOWED_FW_G1_13[] __initconst = {
@@ -979,20 +488,9 @@ static const char *ALLOWED_FW_G1_13[] __initconst = {
 static struct msi_ec_conf CONF_G1_13 __initdata = {
 	.allowed_fw = ALLOWED_FW_G1_13, // legacy fw_58
 	.charge_control_address = 0xef,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xbf,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xbf, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
 	.shift_mode = {
 		.address = 0xf2,
 		.modes = {
@@ -1002,40 +500,12 @@ static struct msi_ec_conf CONF_G1_13 __initdata = {
 			MSI_EC_MODE_NULL
 		},
 	},
-	.super_battery = {
-		.address = 0xd5,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xf4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = 0x2b,
-		.mute_led_address    = 0x2c,
-		.bit                 = 2,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xF3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.super_battery = { .address = 0xd5, .mask = 0x0f },
+	.fan_mode = { .address = 0xf4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_G1,
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, 0xF3),
 };
 
 /* ^^^^^^^^^^^^^^^^ Gen 1 - WMI1 ^^^^^^^^^^^^^^^^ */
@@ -1065,63 +535,16 @@ static const char *ALLOWED_FW_G2_0[] __initconst = {
 static struct msi_ec_conf CONF_G2_0 __initdata = {
 	.allowed_fw = ALLOWED_FW_G2_0, // legacy fw_2, fw_53 (G2_19), 159K - Center S app
 	.charge_control_address = 0xd7,
-	.webcam = { // 159K, 15H5 have no webcam control
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xe8,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xd2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = 0xeb,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xd4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = MSI_EC_ADDR_UNSUPP,
-		.rt_fan_speed_address = MSI_EC_ADDR_UNSUPP,
-	},
-	.leds = {
-		.micmute_led_address = 0x2c,
-		.mute_led_address    = 0x2d,
-		.bit                 = 1,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = 0x2c,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xd3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD, // 159K, 15H5 have no webcam control
+	.fn_win_swap = FN_WIN_SWAP(0xe8, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xd2, .modes = SHIFT_MODES_TURBO },
+	.super_battery = { .address = 0xeb, .mask = 0x0f },
+	.fan_mode = { .address = 0xd4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_UNSUPPORTED,
+	.leds = LEDS_G2,
+	.kbd_bl = KBD_BACKLIGHT(0x2c, 0xd3),
 };
 
 static const char *ALLOWED_FW_G2_1[] __initconst = {
@@ -1189,63 +612,16 @@ static const char *ALLOWED_FW_G2_1[] __initconst = {
 static struct msi_ec_conf CONF_G2_1 __initdata = {
 	.allowed_fw = ALLOWED_FW_G2_1, // legacy fw_3, fw_10 (G2_4), fw_11 (G2_5), fw_14 (G2_7), fw_17 (G2_8), fw_32 (G2_12), fw_34 (G2_14)
 	.charge_control_address = 0xd7,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xe8,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xd2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = 0xeb,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xd4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = 0x2c,
-		.mute_led_address    = 0x2d,
-		.bit                 = 1,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = 0x2c,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = 0xd3, // mix of single and RGB
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xe8, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xd2, .modes = SHIFT_MODES_TURBO },
+	.super_battery = { .address = 0xeb, .mask = 0x0f },
+	.fan_mode = { .address = 0xd4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_G2,
+	.kbd_bl = KBD_BACKLIGHT(0x2c, 0xd3), // mix of single and RGB
 };
 
 static const char *ALLOWED_FW_G2_2[] __initconst = {
@@ -1281,55 +657,15 @@ static const char *ALLOWED_FW_G2_2[] __initconst = {
 static struct msi_ec_conf CONF_G2_2 __initdata = {
 	.allowed_fw = ALLOWED_FW_G2_2, // legacy fw_4, fw_47 (G2_18)
 	.charge_control_address = 0xd7,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xe8,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xd2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = 0xeb,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xd4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
-		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
-		.bit                 = 1,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xe8, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xd2, .modes = SHIFT_MODES_TURBO },
+	.super_battery = { .address = 0xeb, .mask = 0x0f },
+	.fan_mode = { .address = 0xd4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_UNSUPPORTED(1),
 	.kbd_bl = {
 		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
 		.bl_modes         = { },
@@ -1380,63 +716,20 @@ static const char *ALLOWED_FW_G2_3[] __initconst = {
 static struct msi_ec_conf CONF_G2_3 __initdata = {
 	.allowed_fw = ALLOWED_FW_G2_3, // legacy fw_8, fw_25, fw_42 (G2_17)
 	.charge_control_address = 0xd7,
-	.webcam = {          // Has no hardware webcam control: 13P5
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xe8,
-		.bit     = 4,
-		.invert  = false,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xd2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = 0xeb,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xd4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = MSI_EC_ADDR_UNSUPP,
-		.rt_fan_speed_address = MSI_EC_ADDR_UNSUPP,
-	},
+	.webcam = WEBCAM_STANDARD, // Has no hardware webcam control: 13P5
+	.fn_win_swap = FN_WIN_SWAP(0xe8, false),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xd2, .modes = SHIFT_MODES_TURBO },
+	.super_battery = { .address = 0xeb, .mask = 0x0f },
+	.fan_mode = { .address = 0xd4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_UNSUPPORTED,
 	.leds = {
 		.micmute_led_address = 0x2c, // not present on `14F1`
 		.mute_led_address    = 0x2d, // not present on `14L1`, `14N1`, `14QK`. May require udev rule to have ALSA drive LED state on 13P5.
 		.bit                 = 1,
 	},
-	.kbd_bl = {
-		.bl_mode_address  = 0x2c,
-		.bl_modes         = { 0x00, 0x08 }, // 00 - on, 08 - 10 sec auto off
-		.max_mode         = 1,
-		.bl_state_address = 0xd3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.kbd_bl = KBD_BACKLIGHT(0x2c, 0xd3), // 00 - on, 08 - 10 sec auto off
 };
 
 static const char *ALLOWED_FW_G2_4[] __initconst = {
@@ -1450,63 +743,16 @@ static const char *ALLOWED_FW_G2_4[] __initconst = {
 static struct msi_ec_conf CONF_G2_4 __initdata = {
 	.allowed_fw = ALLOWED_FW_G2_4, // new
 	.charge_control_address = 0xd7,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xe8,
-		.bit     = 4,
-		.invert  = false,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xd2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = 0xeb,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xd4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = 0x2c,
-		.mute_led_address    = 0x2d,
-		.bit                 = 1,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = 0x2c,
-		.bl_modes         = { 0x00, 0x08 }, // 00 - on, 08 - 10 sec auto off
-		.max_mode         = 1,
-		.bl_state_address = 0xd3,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xe8, false),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xd2, .modes = SHIFT_MODES_TURBO },
+	.super_battery = { .address = 0xeb, .mask = 0x0f },
+	.fan_mode = { .address = 0xd4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_G2,
+	.kbd_bl = KBD_BACKLIGHT(0x2c, 0xd3), // 00 - on, 08 - 10 sec auto off
 };
 
 static const char *ALLOWED_FW_G2_5[] __initconst = {
@@ -1526,63 +772,16 @@ static const char *ALLOWED_FW_G2_5[] __initconst = {
 static struct msi_ec_conf CONF_G2_5 __initdata = {
 	.allowed_fw = ALLOWED_FW_G2_5, // new
 	.charge_control_address = 0xd7,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xe8,
-		.bit     = 4,
-		.invert  = false,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xd2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = 0xeb,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xd4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = 0x2c,
-		.mute_led_address    = 0x2d,
-		.bit                 = 1,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = MSI_EC_ADDR_UNSUPP,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xe8, false),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xd2, .modes = SHIFT_MODES_TURBO },
+	.super_battery = { .address = 0xeb, .mask = 0x0f },
+	.fan_mode = { .address = 0xd4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_G2,
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, MSI_EC_ADDR_UNSUPP),
 };
 
 static const char *ALLOWED_FW_G2_6[] __initconst = {
@@ -1610,55 +809,15 @@ static const char *ALLOWED_FW_G2_6[] __initconst = {
 static struct msi_ec_conf CONF_G2_6 __initdata = {
 	.allowed_fw = ALLOWED_FW_G2_6, // legacy fw_12
 	.charge_control_address = 0xd7,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xe8,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
-	.shift_mode = {
-		.address = 0xd2,
-		.modes = {
-			{ SM_TURBO_NAME,   0xc4 },
-			{ SM_ECO_NAME,     0xc2 },
-			{ SM_COMFORT_NAME, 0xc1 },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.super_battery = {
-		.address = 0xeb,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xd4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
-		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
-		.bit                 = 1,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xe8, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
+	.shift_mode = { .address = 0xd2, .modes = SHIFT_MODES_TURBO },
+	.super_battery = { .address = 0xeb, .mask = 0x0f },
+	.fan_mode = { .address = 0xd4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_UNSUPPORTED(1),
 	.kbd_bl = {
 		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
 		.bl_modes         = { },
@@ -1769,20 +928,9 @@ static const char *ALLOWED_FW_G2_10[] __initconst = {
 static struct msi_ec_conf CONF_G2_10 __initdata = {
 	.allowed_fw = ALLOWED_FW_G2_10, // legacy fw_27, fw_28 (G2_11), fw_33 (G2_13) fw_35 (G2_15), fw_37 (G2_16), fw_56 (G2_20), fw_59 (G2_21)
 	.charge_control_address = 0xd7,
-	.webcam = {
-		.address       = 0x2e,
-		.block_address = 0x2f,
-		.bit           = 1,
-	},
-	.fn_win_swap = {
-		.address = 0xe8,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
+	.webcam = WEBCAM_STANDARD,
+	.fn_win_swap = FN_WIN_SWAP(0xe8, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
 	.shift_mode = {
 		.address = 0xd2,
 		.modes = {
@@ -1796,40 +944,12 @@ static struct msi_ec_conf CONF_G2_10 __initdata = {
 			MSI_EC_MODE_NULL
 		},
 	},
-	.super_battery = {
-		.address = 0xeb,
-		.mask    = 0x0f,
-	},
-	.fan_mode = {
-		.address = 0xd4,
-		.modes = {
-			{ FM_AUTO_NAME,     0x0d },
-			{ FM_SILENT_NAME,   0x1d },
-			{ FM_ADVANCED_NAME, 0x8d },
-			MSI_EC_MODE_NULL
-		},
-	},
-	.cpu = {
-		.rt_temp_address      = 0x68,
-		.rt_fan_speed_address = 0x71,
-	},
-	.gpu = {
-		.rt_temp_address      = 0x80,
-		.rt_fan_speed_address = 0x89,
-	},
-	.leds = {
-		.micmute_led_address = 0x2c,
-		.mute_led_address    = 0x2d,
-		.bit                 = 1,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = MSI_EC_ADDR_UNSUPP,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.super_battery = { .address = 0xeb, .mask = 0x0f },
+	.fan_mode = { .address = 0xd4, .modes = FAN_MODES_SILENT },
+	.cpu = CPU_STANDARD,
+	.gpu = GPU_STANDARD,
+	.leds = LEDS_G2,
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, MSI_EC_ADDR_UNSUPP),
 };
 
 // MSI Crosshair A16 HX D7WFKG (the D8WFKG shares EC firmware 15PLIMS1.106).
@@ -1869,15 +989,8 @@ static struct msi_ec_conf CONF_G2_11 __initdata = {
 		.block_address = MSI_EC_ADDR_UNSUPP,
 		.bit           = 1,
 	},
-	.fn_win_swap = {
-		.address = MSI_EC_ADDR_UNSUPP,
-		.bit     = 4,
-		.invert  = true,
-	},
-	.cooler_boost = {
-		.address = 0x98,
-		.bit     = 7,
-	},
+	.fn_win_swap = FN_WIN_SWAP(MSI_EC_ADDR_UNSUPP, true),
+	.cooler_boost = COOLER_BOOST_STANDARD,
 	.shift_mode = {
 		.address = 0xd2,
 		.modes = {
@@ -1891,10 +1004,7 @@ static struct msi_ec_conf CONF_G2_11 __initdata = {
 			MSI_EC_MODE_NULL
 		},
 	},
-	.super_battery = {
-		.address = MSI_EC_ADDR_UNSUPP,
-		.mask    = 0x0f,
-	},
+	.super_battery = { .address = MSI_EC_ADDR_UNSUPP, .mask = 0x0f },
 	.fan_mode = {
 		.address = 0xd4,
 		.modes = {
@@ -1918,19 +1028,8 @@ static struct msi_ec_conf CONF_G2_11 __initdata = {
 		.rt_temp_address      = 0x80,
 		.rt_fan_speed_address = MSI_EC_ADDR_UNSUPP, // see 0xc9/0xcb above
 	},
-	.leds = {
-		.micmute_led_address = MSI_EC_ADDR_UNSUPP,
-		.mute_led_address    = MSI_EC_ADDR_UNSUPP,
-		.bit                 = 1,
-	},
-	.kbd_bl = {
-		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
-		.bl_modes         = { 0x00, 0x08 },
-		.max_mode         = 1,
-		.bl_state_address = MSI_EC_ADDR_UNSUPP,
-		.state_base_value = 0x80,
-		.max_state        = 3,
-	},
+	.leds = LEDS_UNSUPPORTED(1),
+	.kbd_bl = KBD_BACKLIGHT(MSI_EC_ADDR_UNSUPP, MSI_EC_ADDR_UNSUPP),
 };
 
 /* ^^^^^^^^^^^^^^^^ Gen 2 - WMI2 ^^^^^^^^^^^^^^^^ */
