@@ -93,14 +93,15 @@ case $action in
         [[ ${FAIL_BUILD:-} != "$version" ]] || exit 3
         kernel_source_dir=$state/headers/$kernel
         snapshot=$tree/$module-$version
+        dkms_tree=$state/dkms-tree
+        build=$dkms_tree/$module/$version/build
+        mkdir -p "$build"
         source "$snapshot/dkms.conf"
         [[ $PACKAGE_NAME == "$module" && $PACKAGE_VERSION == "$version" ]]
-        build=$registration/build-$kernel
-        mkdir -p "$build"
         cp "$snapshot/"{Makefile,Makefile.vars} "$build/"
         # Match DKMS's automatic KERNELRELEASE injection for unquoted make.
         command=${MAKE[0]/#make/make KERNELRELEASE=$kernel}
-        (cd "$build"; eval "$command")
+        (cd /; eval "$command")
         mv "$build/msi-ec.ko" "$registration/$kernel.ko" ;;
     install)
         active=$state/active/$kernel
