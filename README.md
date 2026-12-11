@@ -222,12 +222,12 @@ This driver exports a few files in its own platform device, msi-ec, and is avail
       - advanced: fixed 6-levels fan speed for CPU/GPU (percent)
 
 - `/sys/devices/platform/msi-ec/fw_version`
-  - Description: This entry reports the firmware version of the motherboard.
+  - Description: Reports the actual EC firmware version, regardless of the `firmware` parameter. The first successful hardware read is cached until the module unloads.
   - Access: Read
   - Valid values: Represented as string
 
 - `/sys/devices/platform/msi-ec/fw_release_date`
-  - Description: This entry reports the firmware release date of the motherboard.
+  - Description: Reports the EC firmware release date. The first successful read is cached until the module unloads.
   - Access: Read
   - Valid values: Represented as string
 
@@ -305,7 +305,7 @@ You can use `make load-debug` command to load the module in the debug mode after
 
 | name       | permissions | description                                                                                                                                                                    |
 |------------|-------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| fw_version | RO          | returns your EC firmware version                                                                                                                                               |
+| fw_version | RO          | reads the current EC firmware version directly from the EC, bypassing the cache |
 | ec_dump    | RO          | returns an EC memory dump in the form of a table                                                                                                                               |
 | ec_get     | RW          | receives an EC memory address in the hexadecimal format on write; returns a value stored in the EC memory at this address on read                                              |
 | ec_set     | WO          | receives an address-value pair in the following format: `aa=vv`, where `aa` and `vv` are address and value in the hexadecimal format; then writes the value into the EC memory |

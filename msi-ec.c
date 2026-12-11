@@ -1004,6 +1004,28 @@ static int ec_get_firmware_version(u8 buf[MSI_EC_FW_VERSION_LENGTH + 1])
 	return MSI_EC_FW_VERSION_LENGTH + 1;
 }
 
+/* Serializes first reads from sysfs; module init runs before publication. */
+static DEFINE_MUTEX(fw_info_mutex);
+static u8 fw_version_cache[MSI_EC_FW_VERSION_LENGTH + 1];
+static struct rtc_time fw_release_date_cache;
+static bool fw_version_cached;
+static bool fw_release_date_cached;
+
+static int cache_firmware_version(void)
+{
+	int result;
+
+	if (fw_version_cached)
+		return 0;
+
+	result = ec_get_firmware_version(fw_version_cache);
+	if (result < 0)
+		return result;
+
+	fw_version_cached = true;
+	return 0;
+}
+
 static inline const char *str_left_right(bool v)
 {
 	return v ? "left" : "right";
@@ -1519,6 +1541,20 @@ static ssize_t fan_mode_store(struct device *dev, struct device_attribute *attr,
 static ssize_t fw_version_show(struct device *device,
 			       struct device_attribute *attr, char *buf)
 {
+	ssize_t result;
+
+	mutex_lock(&fw_info_mutex);
+	result = cache_firmware_version();
+	if (!result)
+		result = sysfs_emit(buf, "%s\n", fw_version_cache);
+	mutex_unlock(&fw_info_mutex);
+
+	return result;
+}
+
+static ssize_t debug_fw_version_show(struct device *device,
+				     struct device_attribute *attr, char *buf)
+{
 	u8 rdata[MSI_EC_FW_VERSION_LENGTH + 1];
 	int result;
 
@@ -1529,13 +1565,11 @@ static ssize_t fw_version_show(struct device *device,
 	return sysfs_emit(buf, "%s\n", rdata);
 }
 
-static ssize_t fw_release_date_show(struct device *device,
-				    struct device_attribute *attr, char *buf)
+static int ec_get_firmware_release_date(struct rtc_time *time)
 {
 	u8 rdate[MSI_EC_FW_DATE_LENGTH + 1];
 	u8 rtime[MSI_EC_FW_TIME_LENGTH + 1];
 	int result;
-	struct rtc_time time = { 0 };
 
 	memset(rdate, 0, sizeof(rdate));
 	result = ec_read_seq(MSI_EC_FW_DATE_ADDRESS, rdate,
@@ -1543,13 +1577,13 @@ static ssize_t fw_release_date_show(struct device *device,
 	if (result < 0)
 		return result;
 
-	result = sscanf(rdate, "%02d%02d%04d", &time.tm_mon, &time.tm_mday, &time.tm_year);
+	result = sscanf(rdate, "%02d%02d%04d", &time->tm_mon, &time->tm_mday, &time->tm_year);
 	if (result != 3)
 		return -ENODATA;
 
 	/* the number of months since January and number of years since 1900 */
-	time.tm_mon -= 1;
-	time.tm_year -= 1900;
+	time->tm_mon -= 1;
+	time->tm_year -= 1900;
 
 	memset(rtime, 0, sizeof(rtime));
 	result = ec_read_seq(MSI_EC_FW_TIME_ADDRESS, rtime,
@@ -1557,11 +1591,29 @@ static ssize_t fw_release_date_show(struct device *device,
 	if (result < 0)
 		return result;
 
-	result = sscanf(rtime, "%02d:%02d:%02d", &time.tm_hour, &time.tm_min, &time.tm_sec);
+	result = sscanf(rtime, "%02d:%02d:%02d", &time->tm_hour, &time->tm_min, &time->tm_sec);
 	if (result != 3)
 		return -ENODATA;
 
-	return sysfs_emit(buf, "%ptR\n", &time);
+	return 0;
+}
+
+static ssize_t fw_release_date_show(struct device *device,
+				    struct device_attribute *attr, char *buf)
+{
+	ssize_t result = 0;
+
+	mutex_lock(&fw_info_mutex);
+	if (!fw_release_date_cached) {
+		result = ec_get_firmware_release_date(&fw_release_date_cache);
+		if (!result)
+			fw_release_date_cached = true;
+	}
+	if (!result)
+		result = sysfs_emit(buf, "%ptR\n", &fw_release_date_cache);
+	mutex_unlock(&fw_info_mutex);
+
+	return result;
 }
 
 static DEVICE_ATTR_RW(webcam);
@@ -1829,8 +1881,16 @@ static DEVICE_ATTR_RO(ec_dump);
 static DEVICE_ATTR_WO(ec_set);
 static DEVICE_ATTR_RW(ec_get);
 
+static struct device_attribute dev_attr_debug_fw_version = {
+	.attr = {
+		.name = "fw_version",
+		.mode = 0444,
+	},
+	.show = debug_fw_version_show,
+};
+
 static struct attribute *msi_debug_attrs[] = {
-	&dev_attr_fw_version.attr,
+	&dev_attr_debug_fw_version.attr,
 	&dev_attr_ec_dump.attr,
 	&dev_attr_ec_set.attr,
 	&dev_attr_ec_get.attr,
@@ -2064,19 +2124,17 @@ static int __init load_configuration(void)
 {
 	int result;
 
-	char *ver;
-	char ver_by_ec[MSI_EC_FW_VERSION_LENGTH + 1]; // to store version read from EC
+	const char *ver;
 
 	if (firmware) {
 		// use fw version passed as a parameter
 		ver = firmware;
 	} else {
-		// get fw version from EC
-		result = ec_get_firmware_version(ver_by_ec);
+		result = cache_firmware_version();
 		if (result < 0)
 			return result;
 
-		ver = ver_by_ec;
+		ver = (const char *)fw_version_cache;
 	}
 
 	/* Upstream tables omit the last two firmware revision characters. */

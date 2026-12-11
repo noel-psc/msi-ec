@@ -65,11 +65,19 @@ Description:
 
 What:		/sys/devices/platform/<platform>/fw_version
 Description:
-		Read-only, returns the version of the EC firmware.
+		Read-only, returns the actual EC firmware version independently
+		of the firmware module parameter. The first successful hardware
+		read is cached until the module unloads.
 
 What:		/sys/devices/platform/<platform>/fw_release_date
 Description:
-		Read-only, returns the release date of the EC firmware.
+		Read-only, returns the release date of the EC firmware. The first
+		successful read is cached until the module unloads.
+
+What:		/sys/devices/platform/<platform>/debug/fw_version
+Description:
+		Read-only, reads the current firmware version directly from the EC
+		without using or updating the cache.
 
 What:		/sys/devices/platform/<platform>/debug/ec_dump
 Description:
