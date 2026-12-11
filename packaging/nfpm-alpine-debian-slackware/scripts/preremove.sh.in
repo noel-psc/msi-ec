@@ -1,13 +1,11 @@
-#!/bin/bash
-MOD_NAME="@MODNAME@"
-MOD_VERSION="@VERSION@"
-MOD_RELEASE="@RELEASE@"
-MOD_DIR="/usr/src/@MODNAME@-@VERSION@.@RELEASE@"
+#!/bin/sh
 
-set -x
+# Debian's prerm also runs on upgrades. APK pre-deinstall only runs on
+# removal, with the package version as its single argument.
+case ${1-} in
+    remove) ;;
+    [0-9]*) [ "$#" -eq 1 ] || exit 0 ;;
+    *) exit 0 ;;
+esac
 
-cd $MOD_DIR
-echo "Executing DKMS install"
-make dkms-uninstall
-cd /
-rm -rf $MOD_DIR
+exec make -C "/usr/src/@MODNAME@-@DKMS_VERSION@" dkms-remove-version DKMS_VERSION="@DKMS_VERSION@"

@@ -1,0 +1,11 @@
+msi-ec-dkms: msi-ec-dkms (MSI laptop embedded controller driver)
+msi-ec-dkms:
+msi-ec-dkms: MSI-EC is a Linux kernel module for supported MSI laptops.
+msi-ec-dkms: It exposes embedded-controller features such as fan control,
+msi-ec-dkms: battery charge thresholds, and other laptop settings.
+msi-ec-dkms:
+msi-ec-dkms: Install DKMS and matching kernel development files before
+msi-ec-dkms: installing this package to build the module automatically.
+msi-ec-dkms:
+msi-ec-dkms:
+msi-ec-dkms:

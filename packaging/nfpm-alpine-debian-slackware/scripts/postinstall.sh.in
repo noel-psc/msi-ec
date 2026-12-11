@@ -1,11 +1,8 @@
-#!/bin/bash
-MOD_NAME="@MODNAME@"
-MOD_VERSION="@VERSION@"
-MOD_RELEASE="@RELEASE@"
-MOD_DIR="/usr/src/@MODNAME@-@VERSION@.@RELEASE@"
+#!/bin/sh
 
-set -x
+# Debian may invoke postinst to unwind a failed package transaction.
+case ${1-} in
+    abort-upgrade|abort-deconfigure) exit 0 ;;
+esac
 
-cd $MOD_DIR
-echo "Executing DKMS install"
-make dkms-install
+exec make -C "/usr/src/@MODNAME@-@DKMS_VERSION@" dkms-install DKMS_VERSION="@DKMS_VERSION@"

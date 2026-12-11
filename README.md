@@ -4,7 +4,7 @@
 
 This driver might not work on other laptops produced by MSI. Use it at your own risk, we are not responsible for any damage suffered.
 
-Also, and until future enhancements, no DMI data is used to identify your laptop model. In the meantime, check the list of supported devices and the msi-ec.c file before using.
+The driver selects a register layout by EC firmware version, not by DMI model name. Check the supported devices list and [`msi-ec-config.h`](msi-ec-config.h) before loading it.
 
 The driver has no effect on ACPI, so if you have any ACPI errors, the driver can't fix them; consider extracting the ACPI tables and/or following the [Arch wiki](https://wiki.archlinux.org/title/DSDT)
 
@@ -53,44 +53,84 @@ In general, AI bug reports are discouraged unless it is to help with formulating
 
 ## Installation
 
-### From GitHub
+### Install from source with DKMS
 
-#### Prerequisities:
+Use Linux 6.5 or newer on a supported MSI laptop. Install DKMS, Bash, `flock`,
+a C compiler, make, and the development headers for the target kernel (for example,
+`kernel-devel` on Fedora or `linux-headers-$(uname -r)` on Debian/Ubuntu for
+the running kernel). Use one installation method: do not layer this install
+over an independently installed MSI EC package or a manual module copy.
 
-> [!NOTE]
-> Minimal kernel version is 6.5.0
-> 
-> Check version with `uname -r`
+From the checkout of the driver version you want to install:
 
-1. Install the following packages using the terminal:
-   - For Debian: `sudo apt install build-essential linux-headers-amd64`
-   - For Ubuntu: `sudo apt install build-essential linux-headers-generic`
-   - For Fedora: `sudo dnf install kernel-devel`
-   - For Arch:   `sudo pacman -S --needed base-devel linux-headers`
-2. Clone this repository and cd to it: `git clone https://github.com/BeardOverflow/msi-ec && cd msi-ec` (Not required if using COPR or Debian/Alpine/Slackware install way) 
-3. Choose one of the following installation methods
+```sh
+make modules                         # compile only, no root needed
+sudo make dkms-install               # install for the running kernel
+dkms status msi_ec
+modinfo -F version msi_ec             # module on disk for the running kernel
+modinfo -F signer msi_ec              # verify signing before reboot
+```
 
-> [!NOTE]
-> Before installing any packaged version, you must uninstall every version of the module. If you were already using a packaged version, don't uninstall anything as the package manager will do it for you.
-> 
-> To uninstall that, run `sudo make dkms-uninstall`or `sudo make uninstall`depending on your install method.
+Secure Boot requires a signature trusted by the system. A nonempty signer
+field alone does not prove that the signing key is enrolled. The installer
+keeps an existing `/etc/modules-load.d/msi-ec.conf` and does not reload the
+running module. After reboot, `/sys/module/msi_ec/version` reports the version
+actually loaded. `/sys/devices/platform/msi-ec/fw_version` reports the EC
+firmware version, not the driver version.
 
-#### (Recommended) Installation using [DKMS](https://en.wikipedia.org/wiki/Dynamic_Kernel_Module_Support):
+### Update or roll back a DKMS install
 
-1. Verify that dkms is available: `which dkms`
-2. Install the msi-ec kernel module: `sudo make dkms-install`
-3. **REBOOT**
-4. (Optional) To uninstall: `sudo make dkms-uninstall`
+Use `sudo make dkms-update` from the newer checkout. This builds the new version
+before asking DKMS to install it. Only the target kernel is updated; prior
+source snapshots and builds remain available. Both install and update accept
+`TARGET_KERNEL=<release>` to target a kernel other than the one running. Each
+distinct source snapshot needs a distinct `DKMS_VERSION` (default: the release
+in `Makefile.vars`). Do not overwrite the sources of an existing DKMS version.
+
+Use these targets instead of maintenance scripts that rewrite
+`/usr/src/msi_ec-0.13` in place. They do not change the installed msi-fan CLI or
+its permission service.
+
+```sh
+sudo make dkms-rollback DKMS_VERSION=0.13 TARGET_KERNEL="$(uname -r)"
+```
+
+Replace `0.13` with a previous, still-registered version. This reinstalls it for
+the selected kernel without reloading the driver. If the new module prevents
+normal boot, start an older kernel that still has the known-good module before
+rolling back the affected kernel. DKMS can select the latest remaining registered
+version for future kernel installs; remove a rejected version explicitly once
+you have checked it is not needed on another kernel.
+
+- `sudo make dkms-uninstall DKMS_VERSION=<version> TARGET_KERNEL=<release>`
+  uninstalls the specified version for one kernel and keeps its build and source.
+- `sudo make dkms-remove-version DKMS_VERSION=<version>` removes that version
+  and its build records for all kernels, without touching other versions.
+
+Neither command removes the shared modules-load configuration. Remove your own
+autoload configuration separately if you no longer want any MSI EC module loaded.
+
+### Verify with msi-fan
+
+On Crosshair A16 HX D7WFKG, `fw_version` must report `15PLIMS1.106`.
+`available_shift_modes` must include `eco`, `comfort`, `sport`, and `turbo`;
+`available_fan_modes` must include `auto`. The driver exposes `cooler_boost`
+at the same platform device and does not require raw EC access for mode switching.
+Use the permission setup in msi-fan if the current user cannot write those controls.
+Run `fan-mode office`, `fan-mode sport`, `fan-mode auto`, and `fan-mode eco`
+one at a time. The expected `shift_mode` readbacks are `comfort`, `sport`,
+`turbo`, and `eco`, respectively; `fan_mode` should report `auto` after each.
+
+For development, `python3 tests/test-ec.py` checks the driver callbacks against
+an in-memory EC. `bash tests/test-dkms.sh` checks deployment in an isolated
+fixture. Neither command loads a module or writes to the real EC.
 
 <details>
-  <summary>(<b>NOT RECOMMENDED!</b>) Classic installation (without DKMS / Legacy method)</summary>
+  <summary>Manual install without DKMS</summary>
 
-  **Never mix with DKMS.**
-
-  1. Build the driver: `make`
-  2. Install the msi-ec kernel module: `sudo make install`
-  3. **REBOOT**
-  4. (Optional) To uninstall: `sudo make uninstall`
+Do not mix this with DKMS. Build with `make`, install with `sudo make install`,
+and reboot. `sudo make uninstall` removes this manual installation. Rebuild for
+each kernel you intend to use.
 </details>
 
 ### From AUR (Arch Linux)
@@ -115,12 +155,16 @@ You can share your feedback/issues with the COPR packages here: https://github.c
 
 ### Debian / Alpine / Slackware
 
-Please check our brand new automatically built packages here: https://broadcasts.cloudsmith.com/msi-ec/msi-ec
-Instructions on how to install them are also available on this link by clicking on the name of the package you want to install.
-Updating is automatic for Debian and Alpine as this is our repository.
+Use the [distribution package repository](https://broadcasts.cloudsmith.com/msi-ec/msi-ec)
+for releases packaged for your distribution. Prefer the package manager over a
+second source install. Each package release has a distinct DKMS version and a
+separate source snapshot. To roll back a packaged release, use the DKMS version
+reported by `dkms status msi_ec`.
 
-> [!NOTE]
-> Alpine and Slackware support **have not been tested yet** since we did not have those distro in production. Therefore, they are still **experimental** and your feedback and issues encountered are greatly appreciated.
+Some older packages run a broad DKMS uninstall hook during upgrade. If your
+installed package uses that hook, back up its driver source and plan a one-time
+migration with a known-good boot kernel; the new package cannot change a hook
+that is already installed. Alpine and Slackware packages are experimental.
 
 You can share your experience with these packages here:
  - Debian:  https://github.com/BeardOverflow/msi-ec/discussions/664

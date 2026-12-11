@@ -1,0 +1,16 @@
+#!/bin/sh
+
+# upgradepkg appends -upgraded-<timestamp> to the old package name, which
+# removepkg uses as the uninstall script's basename.
+case ${0##*/} in
+    *-upgraded-*) exit 0 ;;
+esac
+
+# pkgtools can run from an offline target root. Never modify the host then.
+[ "$(pwd -P)" = / ] || exit 0
+
+# The package payload has already been deleted. The DKMS snapshot is separate.
+snapshot="/usr/src/msi_ec-@DKMS_VERSION@"
+if [ -f "$snapshot/Makefile" ]; then
+    exec make -C "$snapshot" dkms-remove-version DKMS_VERSION="@DKMS_VERSION@"
+fi

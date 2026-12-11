@@ -1,14 +1,12 @@
-#!/bin/bash
-MOD_NAME="@MODNAME@"
-MOD_VERSION="@VERSION@"
-MOD_RELEASE="@RELEASE@"
-MOD_DIR="/usr/src/@MODNAME@-@VERSION@.@RELEASE@"
+#!/bin/sh
 
-set -x
+# pkgtools runs this from the target root, which may be mounted offline.
+# Do not build for the host kernel when installing into an alternate root.
+[ "$(pwd -P)" = / ] || exit 0
 
-# On slackware, we have to check manually for dkms
-if command -v dkms >/dev/null 2>&1; then
-    cd $MOD_DIR && make dkms-install
-else
-    echo "⚠️  DKMS not found. Driver source installed in /usr/src/ but not compiled."
+if ! command -v dkms >/dev/null 2>&1; then
+    echo 'DKMS not found. Driver source installed in /usr/src/ but not compiled.' >&2
+    exit 0
 fi
+
+exec make -C "/usr/src/@MODNAME@-@DKMS_VERSION@" dkms-install DKMS_VERSION="@DKMS_VERSION@"

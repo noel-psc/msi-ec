@@ -3,57 +3,56 @@ include ../../Makefile.vars
 export MODNAME
 export VERSION
 
-DATE_SLUG := $(shell date +%Y%m%d%H%M)
-
-GIT_SLUG=$(shell git rev-parse --short HEAD)
+DATE_SLUG := $(shell date -u +%Y%m%d%H%M%S)
+GIT_SLUG := $(shell git rev-parse --short HEAD)
 export RELEASE := $(DATE_SLUG)git$(GIT_SLUG)
+export DKMS_VERSION := $(VERSION).$(RELEASE)
+export PACKAGE_PAYLOAD := .package/root/usr/src/$(MODNAME)-$(DKMS_VERSION)
+export PACKAGE_RELEASE = $(RELEASE)
+
+DEB_PACKAGE := $(MODNAME)-dkms_$(VERSION)-$(RELEASE).deb
+APK_PACKAGE := $(MODNAME)-dkms-$(VERSION)-$(RELEASE).apk
+SLACKWARE_PACKAGE := $(MODNAME)-dkms-$(VERSION)-x86_64-$(RELEASE).txz
+SOURCES := Makefile Makefile.vars msi-ec.c ec_memory_configuration.h msi-ec-config.h dkms.conf LICENSE README.md docs
 
 CS_ORG = msi-ec
 CS_REPO = msi-ec
 # Using any-distro/any-version because DKMS is universal.
 CS_TARGET = $(CS_ORG)/$(CS_REPO)/any-distro/any-version
 
-.PHONY: package-all deb slackware alpine clean-pkg
+.PHONY: package-all prepare-build deb slackware alpine clean-pkg publish
 
-package-all: prepare-build deb alpine slackware
+package-all: deb alpine slackware
+
+define render-hook
+	sed -e 's|@MODNAME@|$(MODNAME)|g' -e 's|@DKMS_VERSION@|$(DKMS_VERSION)|g' $(1) > $(2)
+	chmod 0755 $(2)
+endef
 
 prepare-build:
-	@sed -e "s|@MODNAME@|$(MODNAME)|g" \
-	     -e "s|@VERSION@|$(VERSION)|g" \
-	     -e "s|@RELEASE@|$(RELEASE)|g" \
-	     -e "s|@VERSION_FULL@|$(FULL_VERSION)|g" \
-	     scripts/postinstall.sh.in > scripts/postinstall.sh
-	
-	@sed -e "s|@MODNAME@|$(MODNAME)|g" \
-	     -e "s|@VERSION@|$(VERSION)|g" \
-	     -e "s|@RELEASE@|$(RELEASE)|g" \
-	     -e "s|@VERSION_FULL@|$(FULL_VERSION)|g" \
-	     scripts/postinstall_slackware.sh.in > scripts/postinstall_slackware.sh
+	rm -rf .package
+	mkdir -p "$(PACKAGE_PAYLOAD)/scripts" .package/root/install
+	cp -R $(addprefix ../../,$(SOURCES)) "$(PACKAGE_PAYLOAD)/"
+	install -m 0755 ../../scripts/dkms.sh "$(PACKAGE_PAYLOAD)/scripts/dkms.sh"
+	$(call render-hook,scripts/postinstall.sh.in,.package/postinstall.sh)
+	$(call render-hook,scripts/preremove.sh.in,.package/preremove.sh)
+	$(call render-hook,scripts/postinstall_slackware.sh.in,.package/root/install/doinst.sh)
+	$(call render-hook,scripts/postremove_slackware.sh.in,.package/root/install/douninst.sh)
+	install -m 0644 scripts/slack-desc .package/root/install/slack-desc
 
-	@sed -e "s|@MODNAME@|$(MODNAME)|g" \
-	     -e "s|@VERSION@|$(VERSION)|g" \
-	     -e "s|@RELEASE@|$(RELEASE)|g" \
-	     -e "s|@VERSION_FULL@|$(FULL_VERSION)|g" \
-	     scripts/preremove.sh.in > scripts/preremove.sh
-	
-	@chmod +x scripts/postinstall.sh scripts/preremove.sh scripts/postinstall_slackware.sh
+deb: prepare-build
+	nfpm pkg --target "$(DEB_PACKAGE)"
 
-deb:
-	@echo "📦 Building Debian package v$(VERSION)-$(RELEASE)..."
-	nfpm pkg --target $(MODNAME)-dkms_$(VERSION)-$(RELEASE).deb
+# APK requires a numeric -r revision. The DKMS version still includes the full release.
+alpine: prepare-build
+	PACKAGE_RELEASE="$(firstword $(subst git, ,$(RELEASE)))" nfpm pkg --target "$(APK_PACKAGE)"
 
-alpine:
-	@echo "📦 Building Alpine package v$(VERSION)-$(RELEASE)..."
-	nfpm pkg --target $(MODNAME)-dkms-$(VERSION)-$(RELEASE).apk
-
-slackware:
-	@echo "📦 Building Slackware (TXZ)..."
-	nfpm pkg --packager archlinux --target $(MODNAME)-dkms-$(VERSION)-$(RELEASE).tar.xz
-	mv $(MODNAME)-dkms-$(VERSION)-$(RELEASE).tar.xz $(MODNAME)-dkms-$(VERSION)-$(RELEASE).txz
+slackware: prepare-build
+	tar --format=gnu --owner=0 --group=0 -cJf "$(SLACKWARE_PACKAGE)" -C .package/root .
 
 clean-pkg:
-	@echo "🧹 Cleaning packages..."
-	rm -f *.deb *.apk *.txz scripts/postinstall_slackware.sh scripts/postinstall.sh scripts/preremove.sh
+	rm -rf .package
+	rm -f *.deb *.apk *.txz
 
 publish: package-all
 	@if [ -z "$(CLOUDSMITH_API_KEY)" ]; then \
@@ -61,6 +60,6 @@ publish: package-all
 		exit 1; \
 	fi
 	@echo "🚀 Pushing Cloudsmith..."
-	cloudsmith push deb $(CS_TARGET) $(MODNAME)-dkms_$(VERSION)-$(RELEASE).deb
-	cloudsmith push alpine msi-ec/msi-ec/alpine/any-version $(MODNAME)-dkms-$(VERSION)-$(RELEASE).apk
-	cloudsmith push raw msi-ec/msi-ec $(MODNAME)-dkms-$(VERSION)-$(RELEASE).txz
+	cloudsmith push deb $(CS_TARGET) "$(DEB_PACKAGE)"
+	cloudsmith push alpine msi-ec/msi-ec/alpine/any-version "$(APK_PACKAGE)"
+	cloudsmith push raw msi-ec/msi-ec "$(SLACKWARE_PACKAGE)"
