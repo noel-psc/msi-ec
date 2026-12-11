@@ -27,8 +27,10 @@
 
 #include <acpi/battery.h>
 #include <linux/acpi.h>
+#include <linux/device.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
+#include <linux/leds.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -880,8 +882,6 @@ static struct msi_ec_conf *CONFIGURATIONS[] __initdata = {
 static bool conf_loaded = false;
 static struct msi_ec_conf conf; // current configuration
 
-static bool charge_control_supported = false;
-
 static char *firmware = NULL;
 module_param(firmware, charp, 0);
 MODULE_PARM_DESC(firmware, "Load a configuration for a specified firmware version");
@@ -1205,6 +1205,11 @@ static struct acpi_battery_hook battery_hook = {
 	.remove_battery = msi_battery_remove,
 	.name = MSI_EC_DRIVER_NAME,
 };
+
+static void msi_battery_hook_release(void *data)
+{
+	battery_hook_unregister(data);
+}
 
 // ============================================================ //
 // Sysfs platform device attributes (root)
@@ -2073,36 +2078,56 @@ static const struct attribute_group *msi_platform_groups[] = {
 	NULL
 };
 
-/*
- * Note: platform_create_bundle() stores this pointer in ->probe for the
- * lifetime of the driver, so it must not be marked __init - that would put
- * the function into .init.text, which is freed after initialisation, and
- * any later rebind would jump into freed memory.
- */
-static int msi_platform_probe(struct platform_device *pdev)
+static int __init msi_platform_probe(struct platform_device *pdev)
 {
+	struct device *dev = &pdev->dev;
+	bool charge_control_supported;
+	int ret;
+
 	if (debug) {
-		int result = sysfs_create_group(&pdev->dev.kobj,
-						&msi_debug_group);
-		if (result < 0)
-			return result;
+		ret = devm_device_add_group(dev, &msi_debug_group);
+		if (ret)
+			return dev_err_probe(dev, ret, "Failed to add debug attributes\n");
+	}
+
+	if (!conf_loaded)
+		return 0;
+
+	if (conf.charge_control_address != MSI_EC_ADDR_UNSUPP) {
+		/* Battery thresholds are supported only when bit 7 is set. */
+		ret = ec_check_bit(conf.charge_control_address, 7,
+				   &charge_control_supported);
+		if (ret)
+			return dev_err_probe(dev, ret, "Failed to read battery capabilities\n");
+
+		if (charge_control_supported) {
+			battery_hook_register(&battery_hook);
+			ret = devm_add_action_or_reset(dev, msi_battery_hook_release,
+						       &battery_hook);
+			if (ret)
+				return dev_err_probe(dev, ret, "Failed to manage battery hook\n");
+		}
+	}
+
+	if (conf.leds.micmute_led_address != MSI_EC_ADDR_UNSUPP) {
+		ret = devm_led_classdev_register(dev, &micmute_led_cdev);
+		if (ret)
+			return dev_err_probe(dev, ret, "Failed to register microphone mute LED\n");
+	}
+
+	if (conf.leds.mute_led_address != MSI_EC_ADDR_UNSUPP) {
+		ret = devm_led_classdev_register(dev, &mute_led_cdev);
+		if (ret)
+			return dev_err_probe(dev, ret, "Failed to register speaker mute LED\n");
+	}
+
+	if (conf.kbd_bl.bl_state_address != MSI_EC_ADDR_UNSUPP) {
+		ret = devm_led_classdev_register(dev, &msiacpi_led_kbdlight);
+		if (ret)
+			return dev_err_probe(dev, ret, "Failed to register keyboard backlight\n");
 	}
 
 	return 0;
-}
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0))
-static void msi_platform_remove(struct platform_device *pdev)
-#else
-static int msi_platform_remove(struct platform_device *pdev)
-#endif
-{
-	if (debug)
-		sysfs_remove_group(&pdev->dev.kobj, &msi_debug_group);
-
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 11, 0))
-	return 0;
-#endif
 }
 
 static struct platform_device *msi_platform_device;
@@ -2112,7 +2137,6 @@ static struct platform_driver msi_platform_driver = {
 		.name = MSI_EC_DRIVER_NAME,
 		.dev_groups = msi_platform_groups,
 	},
-	.remove = msi_platform_remove,
 };
 
 // ============================================================ //
@@ -2169,41 +2193,6 @@ static int __init load_configuration(void)
 	return -EOPNOTSUPP;
 }
 
-/*
- * Registration state.
- *
- * Unregistration used to be driven by conf.xxx_address, but that only says
- * that the configuration supports the feature - not that it was actually
- * registered. Unregistering something that failed to register spams the log
- * at best and dereferences a NULL pointer at worst. Track what really got
- * registered, and unregister only that.
- */
-static bool battery_hook_registered;
-static bool micmute_led_registered;
-static bool mute_led_registered;
-static bool kbd_bl_led_registered;
-
-/* Idempotent: called from both the init failure path and module_exit */
-static void msi_ec_unregister_all(void)
-{
-	if (kbd_bl_led_registered) {
-		led_classdev_unregister(&msiacpi_led_kbdlight);
-		kbd_bl_led_registered = false;
-	}
-	if (mute_led_registered) {
-		led_classdev_unregister(&mute_led_cdev);
-		mute_led_registered = false;
-	}
-	if (micmute_led_registered) {
-		led_classdev_unregister(&micmute_led_cdev);
-		micmute_led_registered = false;
-	}
-	if (battery_hook_registered) {
-		battery_hook_unregister(&battery_hook);
-		battery_hook_registered = false;
-	}
-}
-
 static int __init msi_ec_init(void)
 {
 	int result;
@@ -2215,73 +2204,11 @@ static int __init msi_ec_init(void)
 	msi_platform_device = platform_create_bundle(&msi_platform_driver,
 						     msi_platform_probe,
 						     NULL, 0, NULL, 0);
-	if (IS_ERR(msi_platform_device))
-		return PTR_ERR(msi_platform_device);
-
-	if (!conf_loaded)
-		return 0;
-
-	/*
-	 * Additional check: battery thresholds are supported only if
-	 * the 7th bit is set.
-	 */
-	if (conf.charge_control_address != MSI_EC_ADDR_UNSUPP) {
-		result = ec_check_bit(conf.charge_control_address, 7,
-				      &charge_control_supported);
-		if (result < 0)
-			goto err_cleanup;
-	}
-
-	if (charge_control_supported) {
-		battery_hook_register(&battery_hook);
-		battery_hook_registered = true;
-	}
-
-	// register LED classdevs
-	if (conf.leds.micmute_led_address != MSI_EC_ADDR_UNSUPP) {
-		result = led_classdev_register(&msi_platform_device->dev,
-					       &micmute_led_cdev);
-		if (result < 0)
-			goto err_cleanup;
-		micmute_led_registered = true;
-	}
-
-	if (conf.leds.mute_led_address != MSI_EC_ADDR_UNSUPP) {
-		result = led_classdev_register(&msi_platform_device->dev,
-					       &mute_led_cdev);
-		if (result < 0)
-			goto err_cleanup;
-		mute_led_registered = true;
-	}
-
-	if (conf.kbd_bl.bl_state_address != MSI_EC_ADDR_UNSUPP) {
-		result = led_classdev_register(&msi_platform_device->dev,
-					       &msiacpi_led_kbdlight);
-		if (result < 0)
-			goto err_cleanup;
-		kbd_bl_led_registered = true;
-	}
-
-	return 0;
-
-err_cleanup:
-	/*
-	 * The kernel does not call module_exit when module_init returns an
-	 * error, so everything has to be unwound here: otherwise the
-	 * platform device and driver stay registered while the module memory
-	 * they point at is about to be unloaded, and any later match or bind
-	 * would be a use-after-free.
-	 */
-	msi_ec_unregister_all();
-	platform_device_unregister(msi_platform_device);
-	platform_driver_unregister(&msi_platform_driver);
-	return result;
+	return PTR_ERR_OR_ZERO(msi_platform_device);
 }
 
 static void __exit msi_ec_exit(void)
 {
-	msi_ec_unregister_all();
-
 	platform_device_unregister(msi_platform_device);
 	platform_driver_unregister(&msi_platform_driver);
 }
